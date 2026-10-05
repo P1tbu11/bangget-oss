@@ -14,7 +14,7 @@ import {Shortcuts} from './components/shortcuts.js'
 import {TextInput} from './components/text-input.js'
 import {clickTargetAt, findFrameRow, frameRowSpan, type ClickTarget} from './lib/click-map.js'
 import {formatBytes, formatDuration, formatEta, formatSpeed, shortenPath, truncate, wrapText} from './lib/format.js'
-import {homeHints} from './lib/guide.js'
+import {errorHints, homeHints, settingsShortcut} from './lib/guide.js'
 import {addToHistory, loadHistory} from './lib/history.js'
 import {SITE_LINE, detectPlatform, isProbablyUrl, type Platform} from './lib/platforms.js'
 import {homePath, updateSettings, type BrowserLogin, type Quality} from './lib/settings.js'
@@ -125,10 +125,7 @@ const HINTS: Record<Phase['name'], Array<[string, string]>> = {
     ['^c', '退出'],
   ],
   done: [['^c', '退出']],
-  error: [
-    ['↵', '重试'],
-    ['^c', '退出'],
-  ],
+  error: errorHints(),
 }
 
 type AppProps = {
@@ -303,15 +300,25 @@ function AppContent({
     setUrlInput(url) // keep the link around so a cancel isn't destructive
   }, [resetToInput, url])
 
+  // Settings only render on the home screen. From the error screen, come back
+  // with the failed link still in the box so a browser change can be retried.
+  const openSettings = () => {
+    if (phase.name === 'error') {
+      setPhase({name: 'input'})
+      setUrlInput(current => current || url)
+    }
+    setSettingsOpen(true)
+  }
+
   useInput(
     (input, key) => {
       if (key.ctrl && input === 't') {
         cycleTheme()
         return
       }
-      if (key.ctrl && input === 'o' && phase.name === 'input') {
-        if (settingsOpen) closeSettings()
-        else setSettingsOpen(true)
+      if (key.ctrl && input === 'o' && settingsShortcut(phase.name)) {
+        if (phase.name === 'input' && settingsOpen) closeSettings()
+        else openSettings()
         return
       }
       if (key.escape && phase.name === 'input' && settingsOpen && !settingsEditingRef.current) {
@@ -390,7 +397,7 @@ function AppContent({
   const hintAction = (key: string): (() => void) | undefined => {
     if (key === '^c') return () => exit()
     if (key === '^t') return cycleTheme
-    if (key === '^o') return () => (settingsOpen ? closeSettings() : setSettingsOpen(true))
+    if (key === '^o') return () => (phase.name === 'input' && settingsOpen ? closeSettings() : openSettings())
     if (key === 'esc') {
       if (phase.name === 'probing' || phase.name === 'downloading') return cancelRun
       if (phase.name === 'input' && settingsOpen) {
