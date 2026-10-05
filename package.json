@@ -1,7 +1,7 @@
 {
   "name": "bangget",
-  "version": "0.2.0",
-  "description": "paste. bangget. done. Download video from YouTube, X, Instagram, Threads & 1800+ sites in the terminal. Derivative of yoinks.",
+  "version": "0.2.1",
+  "description": "贴上链接，帮你 get。终端下载视频，可设置保存位置、清晰度，并用本机浏览器登录。",
   "type": "module",
   "bin": {
     "bangget": "dist/cli.js"
