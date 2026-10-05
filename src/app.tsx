@@ -17,7 +17,7 @@ import {formatBytes, formatDuration, formatEta, formatSpeed, shortenPath, trunca
 import {homeHints} from './lib/guide.js'
 import {addToHistory, loadHistory} from './lib/history.js'
 import {SITE_LINE, detectPlatform, isProbablyUrl, type Platform} from './lib/platforms.js'
-import {homePath, updateSettings, type Quality} from './lib/settings.js'
+import {homePath, updateSettings, type BrowserLogin, type Quality} from './lib/settings.js'
 import {revealInFolder, revealLabel} from './lib/reveal.js'
 import {useMouseClick} from './lib/use-mouse-click.js'
 import {SettingsPanel} from './components/settings-panel.js'
@@ -137,6 +137,7 @@ type AppProps = {
   initialThemeMode?: ThemeMode
   outDir?: string
   quality?: Quality
+  browser?: BrowserLogin
   onOutcome: (outcome: Outcome) => void
 }
 
@@ -166,6 +167,7 @@ function AppContent({
   clipboardUrl,
   outDir: initialOutDir = OUT_DIR,
   quality: initialQuality = 'ask',
+  browser: initialBrowser = 'off',
   onOutcome,
   applyTheme,
   cycleTheme,
@@ -174,6 +176,7 @@ function AppContent({
   clipboardUrl?: string
   outDir?: string
   quality?: Quality
+  browser?: BrowserLogin
   onOutcome: (outcome: Outcome) => void
   applyTheme: (mode: ThemeMode) => void
   cycleTheme: () => void
@@ -194,6 +197,7 @@ function AppContent({
   const [phase, setPhase] = useState<Phase>(initialUrl ? {name: 'probing', status: '准备中…'} : {name: 'input'})
   const [outDir, setOutDir] = useState(initialOutDir)
   const [quality, setQuality] = useState<Quality>(initialQuality)
+  const [browser, setBrowser] = useState<BrowserLogin>(initialBrowser)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [settingsEditing, setSettingsEditing] = useState(false)
   const settingsEditingRef = useRef(false)
@@ -202,8 +206,10 @@ function AppContent({
   const settingsClickRef = useRef<Record<string, () => void>>({})
   const outDirRef = useRef(initialOutDir)
   const qualityRef = useRef<Quality>(initialQuality)
+  const browserRef = useRef<BrowserLogin>(initialBrowser)
   outDirRef.current = outDir
   qualityRef.current = quality
+  browserRef.current = browser
 
   const columns = stdout?.columns && stdout.columns > 0 ? stdout.columns : 80
   const boxWidth = Math.max(14, Math.min(64, columns - 6))
@@ -224,7 +230,7 @@ function AppContent({
         const ffmpegLocation = await findFfmpeg()
         const dir = outDirRef.current
         await fs.mkdir(dir, {recursive: true})
-        const base = {ytdlp: ytdlpRef.current, ffmpegLocation, url: pageUrl, choice, outDir: dir}
+        const base = {ytdlp: ytdlpRef.current, ffmpegLocation, url: pageUrl, choice, outDir: dir, browser: browserRef.current}
         let filepath: string
         try {
           // reuse the probe's metadata — starts immediately instead of re-extracting
@@ -259,7 +265,7 @@ function AppContent({
       ytdlpRef.current = ytdlp
       if (controller.signal.aborted) return
       setPhase({name: 'probing', status: '正在获取视频信息…'})
-      const {info: videoInfo, infoJsonPath} = await probe(ytdlp, targetUrl, controller.signal)
+      const {info: videoInfo, infoJsonPath} = await probe(ytdlp, targetUrl, controller.signal, browserRef.current)
       if (controller.signal.aborted) return
       infoJsonRef.current = infoJsonPath
       setInfo(videoInfo)
@@ -353,6 +359,10 @@ function AppContent({
     setQuality(next)
     updateSettings({quality: next})
   }
+  const applyBrowser = (next: BrowserLogin) => {
+    setBrowser(next)
+    updateSettings({browser: next === 'off' ? null : next})
+  }
 
   const hints: Array<[string, string]> =
     phase.name === 'input' && settingsOpen
@@ -398,7 +408,7 @@ function AppContent({
   }
   const clickTargets: ClickTarget[] = []
   if (phase.name === 'input' && settingsOpen && !settingsEditing) {
-    for (const label of ['保存位置', '清晰度', '主题']) {
+    for (const label of ['保存位置', '清晰度', '登录', '主题']) {
       clickTargets.push({match: label, action: () => settingsClickRef.current[label]?.()})
     }
   }
@@ -450,9 +460,11 @@ function AppContent({
             width={boxWidth}
             outDir={outDir}
             quality={quality}
+            browser={browser}
             themeMode={theme.mode}
             onOutDir={applyOutDir}
             onQuality={applyQuality}
+            onBrowser={applyBrowser}
             onTheme={applyTheme}
             onClose={closeSettings}
             onEditingChange={setSettingsEditing}

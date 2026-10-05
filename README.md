@@ -40,7 +40,7 @@ $ bangget                                 # prompts for a url
 $ bangget --theme light                   # force the light palette
 ```
 
-文件默认存到 `~/Downloads`。按 `Ctrl+O` 打开设置，可以直接改保存位置、清晰度（每次选择、最高、1080p、720p、只要音频）和主题，并记住。`-o`、`--best`、`--mp3`、`--theme` 只影响这一次，不要填进链接框。`bangget -h` 会打印完整说明并退出。
+文件默认存到 `~/Downloads`。按 `Ctrl+O` 打开设置，可以直接改保存位置、清晰度（每次选择、最高、1080p、720p、只要音频）、登录用的浏览器和主题，并记住。登录状态只在本机读取。`-o`、`--best`、`--mp3`、`--theme`、`--browser` 只影响这一次，不要填进链接框。`bangget -h` 会打印完整说明并退出。
 下载完成后，macOS 会在访达里定位到文件，Windows 用资源管理器，Linux 打开所在文件夹。退出时终端里再印一次路径。
 
 The default `auto` theme uses your terminal's own foreground and background,

@@ -4,15 +4,16 @@ import {TextInput} from './text-input.js'
 import {Panel} from './panel.js'
 import {displayWidth, truncate} from '../lib/format.js'
 import {resolveOutDir} from '../lib/args.js'
-import {homePath, qualityLabel, stepQuality, type Quality} from '../lib/settings.js'
+import {browserLabel, homePath, qualityLabel, stepBrowser, stepQuality, type BrowserLogin, type Quality} from '../lib/settings.js'
 import {stepTheme, type ThemeMode, useTheme} from '../theme.js'
 
-const ROWS = ['path', 'quality', 'theme'] as const
+const ROWS = ['path', 'quality', 'browser', 'theme'] as const
 type Row = (typeof ROWS)[number]
 
 const LABEL: Record<Row, string> = {
   path: '保存位置',
   quality: '清晰度',
+  browser: '登录',
   theme: '主题',
 }
 
@@ -25,9 +26,11 @@ export function SettingsPanel({
   width,
   outDir,
   quality,
+  browser,
   themeMode,
   onOutDir,
   onQuality,
+  onBrowser,
   onTheme,
   onClose,
   onEditingChange,
@@ -39,9 +42,11 @@ export function SettingsPanel({
   width: number
   outDir: string
   quality: Quality
+  browser: BrowserLogin
   themeMode: ThemeMode
   onOutDir: (resolved: string) => void
   onQuality: (quality: Quality) => void
+  onBrowser: (browser: BrowserLogin) => void
   onTheme: (mode: ThemeMode) => void
   onClose: () => void
   onEditingChange: (editing: boolean) => void
@@ -86,6 +91,7 @@ export function SettingsPanel({
       return
     }
     if (current === 'quality') onQuality(stepQuality(quality, direction))
+    if (current === 'browser') onBrowser(stepBrowser(browser, direction))
     if (current === 'theme') onTheme(stepTheme(themeMode, direction))
   }
 
@@ -101,8 +107,12 @@ export function SettingsPanel({
       setRow(1)
       onQuality(stepQuality(quality, 1))
     },
-    主题: () => {
+    登录: () => {
       setRow(2)
+      onBrowser(stepBrowser(browser, 1))
+    },
+    主题: () => {
+      setRow(3)
       onTheme(stepTheme(themeMode, 1))
     },
   }
@@ -125,6 +135,7 @@ export function SettingsPanel({
   const valueFor = (name: Row): string => {
     if (name === 'path') return homePath(outDir)
     if (name === 'quality') return qualityLabel(quality)
+    if (name === 'browser') return browserLabel(browser)
     return themeMode
   }
 

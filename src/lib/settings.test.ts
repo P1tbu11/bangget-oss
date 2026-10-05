@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
-import {homePath, loadSettings, qualityLabel, saveSettings, stepQuality, updateSettings} from './settings.js'
+import {browserLabel, homePath, loadSettings, qualityLabel, saveSettings, stepBrowser, stepQuality, updateSettings} from './settings.js'
 
 test('quality cycles through picker, resolution, and audio', () => {
   assert.equal(qualityLabel('ask'), '每次选择')
@@ -14,6 +14,9 @@ test('quality cycles through picker, resolution, and audio', () => {
   assert.equal(stepQuality('ask', 1), 'best')
   assert.equal(stepQuality('mp3', 1), 'ask')
   assert.equal(stepQuality('ask', -1), 'mp3')
+  assert.equal(browserLabel('off'), '不使用')
+  assert.equal(stepBrowser('off', 1), 'safari')
+  assert.equal(stepBrowser('firefox', 1), 'off')
 })
 
 test('settings remember the folder, quality, and theme', () => {
@@ -30,6 +33,9 @@ test('settings remember the folder, quality, and theme', () => {
   assert.deepEqual(updateSettings({outDir: '~/Desktop'}, file).outDir, '~/Desktop')
   assert.equal(updateSettings({outDir: null}, file).outDir, undefined)
   assert.equal(loadSettings(file).quality, 'mp3')
+  assert.equal(updateSettings({browser: 'chrome'}, file).browser, 'chrome')
+  assert.equal(updateSettings({browser: 'off'}, file).browser, undefined)
+  assert.equal(loadSettings(file).browser, undefined)
 })
 
 test('home paths keep the tilde and leave other disks alone', () => {

@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import {isBrowser, type BrowserLogin} from './settings.js'
 import {isThemeMode, type ThemeMode} from '../theme.js'
 
 export type DownloadFormat = 'best' | 'mp3'
@@ -12,6 +13,7 @@ export type CliArgs = {
   themeMode?: ThemeMode
   outDir?: string
   format?: DownloadFormat
+  browser?: BrowserLogin
   error?: string
 }
 
@@ -42,6 +44,15 @@ export function parseArgs(args: string[]): CliArgs {
       const value = arg.slice('--output='.length)
       if (!value) return {...result, error: '-o 需要一个目录'}
       result.outDir = value
+    } else if (arg === '--browser') {
+      const value = args[++index]
+      if (!value) return {...result, error: '--browser 需要一个值：off、safari、chrome、edge 或 firefox'}
+      if (!isBrowser(value)) return {...result, error: `未知浏览器“${value}”，请用 off、safari、chrome、edge 或 firefox`}
+      result.browser = value
+    } else if (arg.startsWith('--browser=')) {
+      const value = arg.slice('--browser='.length)
+      if (!isBrowser(value)) return {...result, error: `未知浏览器“${value}”，请用 off、safari、chrome、edge 或 firefox`}
+      result.browser = value
     } else if (arg === '--best') {
       if (result.format === 'mp3') return {...result, error: '--best 和 --mp3 只能选一个'}
       result.format = 'best'

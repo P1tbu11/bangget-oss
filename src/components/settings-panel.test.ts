@@ -23,9 +23,11 @@ test('settings page lists the folder and quality on one frame', async () => {
             width,
             outDir: '/Users/bang/Downloads',
             quality: 'ask',
+            browser: 'off',
             themeMode: 'auto',
             onOutDir: () => {},
             onQuality: () => {},
+            onBrowser: () => {},
             onTheme: () => {},
             onClose: () => {},
             onEditingChange: () => {},
@@ -43,5 +45,7 @@ test('settings page lists the folder and quality on one frame', async () => {
   assert.match(rendered, /保存位置/)
   assert.match(rendered, /每次选择/)
   assert.match(rendered, /清晰度/)
+  assert.match(rendered, /登录/)
+  assert.match(rendered, /不使用/)
   assert.match(rendered, /主题/)
 })

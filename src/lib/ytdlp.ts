@@ -6,7 +6,7 @@ import path from 'node:path'
 import {Readable} from 'node:stream'
 import {pipeline} from 'node:stream/promises'
 import {formatBytes} from './format.js'
-import type {Quality} from './settings.js'
+import {browserLabel, type BrowserLogin, type Quality} from './settings.js'
 
 const BANGGET_DIR = path.join(os.homedir(), '.bangget', 'bin')
 const RELEASE_BASE = 'https://github.com/yt-dlp/yt-dlp/releases/latest/download'
@@ -141,9 +141,23 @@ export type ProbeResult = {
   infoJsonPath: string
 }
 
-export async function probe(ytdlp: string, url: string, signal?: AbortSignal): Promise<ProbeResult> {
+/** Local browser login, passed straight through to yt-dlp. `off` sends nothing. */
+export function cookieArgs(browser?: BrowserLogin): string[] {
+  if (!browser || browser === 'off') return []
+  return ['--cookies-from-browser', browser]
+}
+
+/** YouTube's bot check is a login request. Say that in Chinese instead of the raw paragraph. */
+export function explainLoginError(message: string, browser: BrowserLogin = 'off'): string {
+  if (!/sign in to confirm|cookies-from-browser|not a bot/i.test(message)) return message
+  if (browser === 'off') return '这个站点要求登录。按 Ctrl+O，把「登录」改成你平时看视频的浏览器后再试。'
+  const quit = browser === 'chrome' || browser === 'edge' ? '请先完全退出这个浏览器后再试。' : '确认这个浏览器里已经登录该站点。'
+  return `用 ${browserLabel(browser)} 的登录状态还是被拦住了。${quit}`
+}
+
+export async function probe(ytdlp: string, url: string, signal?: AbortSignal, browser?: BrowserLogin): Promise<ProbeResult> {
   const stdout = await new Promise<string>((resolve, reject) => {
-    const child = spawn(ytdlp, ['-J', '--no-playlist', '--no-warnings', url], {signal})
+    const child = spawn(ytdlp, ['-J', '--no-playlist', '--no-warnings', ...cookieArgs(browser), url], {signal})
     let out = ''
     let stderr = ''
     child.stdout.on('data', chunk => (out += chunk))
@@ -151,7 +165,7 @@ export async function probe(ytdlp: string, url: string, signal?: AbortSignal): P
     child.on('error', reject)
     child.on('close', code => {
       if (code !== 0) {
-        reject(new Error(cleanYtDlpError(stderr) || `yt-dlp exited with code ${code}`))
+        reject(new Error(explainLoginError(cleanYtDlpError(stderr) || `yt-dlp exited with code ${code}`, browser)))
       } else {
         resolve(out)
       }
@@ -292,6 +306,7 @@ export function download(
     infoJsonPath?: string
     choice: DownloadChoice
     outDir: string
+    browser?: BrowserLogin
   },
   handlers: DownloadHandlers,
   signal?: AbortSignal,
@@ -311,6 +326,7 @@ export function download(
     '--print',
     'after_move:filepath',
     '--no-simulate',
+    ...cookieArgs(opts.browser),
     '-o',
     path.join(opts.outDir, '%(title).60s.%(ext)s'),
   ]
@@ -378,7 +394,7 @@ export function download(
       if (code === 0 && filepath) {
         resolve(filepath)
       } else {
-        reject(new Error(cleanYtDlpError(stderr) || `下载失败（yt-dlp 退出码 ${code}）。`))
+        reject(new Error(explainLoginError(cleanYtDlpError(stderr) || `下载失败（yt-dlp 退出码 ${code}）。`, opts.browser)))
       }
     })
   })

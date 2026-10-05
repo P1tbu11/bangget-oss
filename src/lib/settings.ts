@@ -7,10 +7,16 @@ import {isThemeMode, type ThemeMode} from '../theme.js'
 export const QUALITIES = ['ask', 'best', '1080', '720', 'mp3'] as const
 export type Quality = (typeof QUALITIES)[number]
 
+/** `off` does not read a browser. The rest are yt-dlp `--cookies-from-browser` names. */
+export const BROWSERS = ['off', 'safari', 'chrome', 'edge', 'firefox'] as const
+export type BrowserLogin = (typeof BROWSERS)[number]
+
 export type Settings = {
   /** Unset means ~/Downloads. Stored as the user typed it, with ~ kept. */
   outDir?: string
   quality: Quality
+  /** Unset means off. A browser name uses that browser's local login. */
+  browser?: Exclude<BrowserLogin, 'off'>
   theme?: ThemeMode
 }
 
@@ -40,6 +46,30 @@ export function isQuality(value: unknown): value is Quality {
   return typeof value === 'string' && (QUALITIES as readonly string[]).includes(value)
 }
 
+export function browserLabel(browser: BrowserLogin): string {
+  switch (browser) {
+    case 'off':
+      return '不使用'
+    case 'safari':
+      return 'Safari'
+    case 'chrome':
+      return 'Chrome'
+    case 'edge':
+      return 'Edge'
+    case 'firefox':
+      return 'Firefox'
+  }
+}
+
+export function stepBrowser(browser: BrowserLogin, direction: 1 | -1): BrowserLogin {
+  const index = BROWSERS.indexOf(browser)
+  return BROWSERS[(index + direction + BROWSERS.length) % BROWSERS.length]!
+}
+
+export function isBrowser(value: unknown): value is BrowserLogin {
+  return typeof value === 'string' && (BROWSERS as readonly string[]).includes(value)
+}
+
 /** `~/Downloads` form, without truncating. */
 export function homePath(filepath: string, home = os.homedir()): string {
   if (filepath === home || filepath.startsWith(home + path.sep)) return `~${filepath.slice(home.length)}`
@@ -53,6 +83,7 @@ export function loadSettings(file = defaultFile()): Settings {
     const record = parsed as Record<string, unknown>
     const settings: Settings = {quality: isQuality(record.quality) ? record.quality : 'ask'}
     if (typeof record.outDir === 'string' && record.outDir.trim()) settings.outDir = record.outDir
+    if (isBrowser(record.browser) && record.browser !== 'off') settings.browser = record.browser
     if (isThemeMode(record.theme)) settings.theme = record.theme
     return settings
   } catch {
@@ -63,6 +94,7 @@ export function loadSettings(file = defaultFile()): Settings {
 export function saveSettings(settings: Settings, file = defaultFile()): void {
   const payload: Settings = {quality: settings.quality}
   if (settings.outDir) payload.outDir = settings.outDir
+  if (settings.browser) payload.browser = settings.browser
   if (settings.theme) payload.theme = settings.theme
   try {
     fs.mkdirSync(path.dirname(file), {recursive: true})
@@ -74,14 +106,16 @@ export function saveSettings(settings: Settings, file = defaultFile()): void {
 
 /** Merge a change into the saved file. `null` clears that field. */
 export function updateSettings(
-  patch: {outDir?: string | null; quality?: Quality; theme?: ThemeMode | null},
+  patch: {outDir?: string | null; quality?: Quality; browser?: BrowserLogin | null; theme?: ThemeMode | null},
   file = defaultFile(),
 ): Settings {
   const current = loadSettings(file)
   const next: Settings = {quality: patch.quality ?? current.quality}
   const outDir = patch.outDir === null ? undefined : (patch.outDir ?? current.outDir)
+  const browser = patch.browser === null || patch.browser === 'off' ? undefined : (patch.browser ?? current.browser)
   const theme = patch.theme === null ? undefined : (patch.theme ?? current.theme)
   if (outDir) next.outDir = outDir
+  if (browser) next.browser = browser
   if (theme) next.theme = theme
   saveSettings(next, file)
   return next

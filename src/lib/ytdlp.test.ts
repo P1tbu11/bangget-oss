@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
-import {choiceForMode, choiceForQuality, planYtDlp, updateYtDlp, type DownloadChoice} from './ytdlp.js'
+import {choiceForMode, choiceForQuality, cookieArgs, explainLoginError, planYtDlp, updateYtDlp, type DownloadChoice} from './ytdlp.js'
 
 test('--best picks the first video and --mp3 picks audio', () => {
   const choices: DownloadChoice[] = [
@@ -35,6 +35,17 @@ test('a saved resolution falls back to the closest available video', () => {
   const onlyShort: DownloadChoice[] = [{label: '720p · mp4', kind: 'video', height: 720, args: []}]
   assert.equal(choiceForQuality(onlyShort, '1080').height, 720)
   assert.throws(() => choiceForQuality([{label: 'audio', kind: 'audio', args: []}], '720'), /没有视频/)
+})
+
+test('browser login is opt-in and the bot check is explained in Chinese', () => {
+  assert.deepEqual(cookieArgs('off'), [])
+  assert.deepEqual(cookieArgs(), [])
+  assert.deepEqual(cookieArgs('chrome'), ['--cookies-from-browser', 'chrome'])
+  const raw = "eQPVwv09_Vc: Sign in to confirm you're not a bot. Use --cookies-from-browser"
+  assert.match(explainLoginError(raw), /Ctrl\+O/)
+  assert.match(explainLoginError(raw, 'safari'), /Safari/)
+  assert.match(explainLoginError(raw, 'chrome'), /退出/)
+  assert.equal(explainLoginError('无法解析视频信息。'), '无法解析视频信息。')
 })
 
 test('leaves a system yt-dlp alone and only plans an update for the bundled copy', () => {

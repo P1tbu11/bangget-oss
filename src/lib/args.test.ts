@@ -39,6 +39,14 @@ test('--best and --mp3 skip the picker and cannot be combined', () => {
   assert.match(parseArgs(['--mp3', '--best', 'https://example.com/video']).error ?? '', /只能选一个/)
 })
 
+test('--browser selects a local browser login for this run', () => {
+  assert.equal(parseArgs(['--browser', 'safari']).browser, 'safari')
+  assert.equal(parseArgs(['--browser=chrome']).browser, 'chrome')
+  assert.equal(parseArgs(['--browser', 'off']).browser, 'off')
+  assert.match(parseArgs(['--browser']).error ?? '', /需要一个值/)
+  assert.match(parseArgs(['--browser', 'ie']).error ?? '', /未知浏览器/)
+})
+
 test('accepts an output directory before or after the url', () => {
   assert.equal(parseArgs(['-o', '/tmp/clips', 'https://example.com/video']).outDir, '/tmp/clips')
   assert.equal(parseArgs(['https://example.com/video', '--output', 'clips']).outDir, 'clips')

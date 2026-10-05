@@ -29,11 +29,12 @@ const HELP = `
     --best               直接下最高清晰度
     --mp3                只下音频
     --theme <模式>       这次用 auto、light 或 dark
+    --browser <浏览器>   这次用 off、safari、chrome、edge 或 firefox 的登录状态
     -h, --help           看这份说明
     -v, --version        版本
 
-  打开后按 Ctrl+O 进入设置，可改保存位置、清晰度和主题，下次仍生效。
-  上面的 -o、--best、--mp3、--theme 只影响这一次。
+  打开后按 Ctrl+O 进入设置，可改保存位置、清晰度、登录用的浏览器和主题，下次仍生效。
+  登录状态只在本机读取，不会上传。上面的 -o、--best、--mp3、--theme、--browser 只影响这一次。
   下完后会在访达或文件管理器里定位到文件。
   系统里已有 yt-dlp 时，bangget 直接用它，不会自动升级。
   否则使用 ~/.bangget/bin 里的那份，并在启动时更新。
@@ -74,6 +75,7 @@ try {
 const initialUrl = args.initialUrl
 const initialThemeMode = args.themeMode ?? saved.theme ?? 'auto'
 const quality = args.format ?? saved.quality
+const browser = args.browser ?? saved.browser ?? 'off'
 
 const isTTY = Boolean(process.stdout.isTTY)
 
@@ -111,6 +113,7 @@ const {waitUntilExit} = render(
     initialThemeMode={initialThemeMode}
     outDir={outDir}
     quality={quality}
+    browser={browser}
     onOutcome={result => (outcome = result)}
   />,
   // keep a copy of every frame so clicks can be hit-tested against it
