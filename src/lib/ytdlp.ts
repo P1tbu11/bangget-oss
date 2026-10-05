@@ -6,6 +6,7 @@ import path from 'node:path'
 import {Readable} from 'node:stream'
 import {pipeline} from 'node:stream/promises'
 import {formatBytes} from './format.js'
+import type {Quality} from './settings.js'
 
 const BANGGET_DIR = path.join(os.homedir(), '.bangget', 'bin')
 const RELEASE_BASE = 'https://github.com/yt-dlp/yt-dlp/releases/latest/download'
@@ -173,6 +174,7 @@ export type DownloadChoice = {
   label: string
   kind: 'video' | 'audio'
   args: string[]
+  height?: number
 }
 
 const MAX_VIDEO_CHOICES = 8
@@ -197,6 +199,7 @@ export function buildChoices(info: VideoInfo): DownloadChoice[] {
     choices.push({
       kind: 'video',
       label: `${height}p · mp4${sizeLabel}`,
+      height,
       args: [
         '-f',
         `bv*[height=${height}]+ba/b[height=${height}]/bv*[height<=${height}]+ba/b`,
@@ -230,6 +233,26 @@ export function choiceForMode(choices: DownloadChoice[], mode: 'best' | 'mp3'): 
     mode === 'mp3' ? [...choices].reverse().find(item => item.kind === 'audio') : choices.find(item => item.kind === 'video')
   if (!choice) throw new Error(mode === 'mp3' ? '这个视频没有音频' : '这个链接没有视频')
   return choice
+}
+
+/** A saved resolution picks the tallest row that does not exceed it, else the closest taller one. */
+export function choiceForQuality(choices: DownloadChoice[], quality: Exclude<Quality, 'ask'>): DownloadChoice {
+  if (quality === 'best' || quality === 'mp3') return choiceForMode(choices, quality)
+  const target = Number(quality)
+  const videos = choices.filter(item => item.kind === 'video')
+  const ranked = videos
+    .map(choice => ({choice, height: choice.height ?? heightFromLabel(choice.label)}))
+    .filter((item): item is {choice: DownloadChoice; height: number} => item.height !== undefined)
+    .sort((a, b) => b.height - a.height)
+  const fit = ranked.find(item => item.height <= target) ?? [...ranked].sort((a, b) => a.height - b.height)[0]
+  const choice = fit?.choice ?? videos[0]
+  if (!choice) throw new Error('这个链接没有视频')
+  return choice
+}
+
+function heightFromLabel(label: string): number | undefined {
+  const height = Number(/^(\d+)p/.exec(label)?.[1])
+  return Number.isFinite(height) && height > 0 ? height : undefined
 }
 
 function scoreVideo(f: RawFormat): number {

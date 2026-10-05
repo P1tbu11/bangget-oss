@@ -4,6 +4,7 @@ import {render} from 'ink'
 import {App, type Outcome} from './app.js'
 import {captureFrames} from './lib/click-map.js'
 import {parseArgs, resolveOutDir} from './lib/args.js'
+import {loadSettings} from './lib/settings.js'
 import {readClipboard} from './lib/clipboard.js'
 import {isProbablyUrl} from './lib/platforms.js'
 
@@ -31,6 +32,8 @@ const HELP = `
     -h, --help           看这份说明
     -v, --version        版本
 
+  打开后按 Ctrl+O 进入设置，可改保存位置、清晰度和主题，下次仍生效。
+  上面的 -o、--best、--mp3、--theme 只影响这一次。
   下完后会在访达或文件管理器里定位到文件。
   系统里已有 yt-dlp 时，bangget 直接用它，不会自动升级。
   否则使用 ~/.bangget/bin 里的那份，并在启动时更新。
@@ -54,16 +57,23 @@ if (args.version) {
   process.exit(0)
 }
 
+const saved = loadSettings()
+
 let outDir: string
 try {
-  outDir = resolveOutDir(args.outDir)
+  outDir = resolveOutDir(args.outDir ?? saved.outDir)
 } catch (error) {
-  console.error(`bangget: ${error instanceof Error ? error.message : String(error)}`)
-  process.exit(1)
+  if (args.outDir) {
+    console.error(`bangget: ${error instanceof Error ? error.message : String(error)}`)
+    process.exit(1)
+  }
+  // a saved folder that disappeared should not block startup
+  outDir = resolveOutDir()
 }
 
 const initialUrl = args.initialUrl
-const initialThemeMode = args.themeMode ?? 'auto'
+const initialThemeMode = args.themeMode ?? saved.theme ?? 'auto'
+const quality = args.format ?? saved.quality
 
 const isTTY = Boolean(process.stdout.isTTY)
 
@@ -100,7 +110,7 @@ const {waitUntilExit} = render(
     clipboardUrl={clipboardUrl}
     initialThemeMode={initialThemeMode}
     outDir={outDir}
-    format={args.format}
+    quality={quality}
     onOutcome={result => (outcome = result)}
   />,
   // keep a copy of every frame so clicks can be hit-tested against it

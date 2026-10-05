@@ -14,16 +14,17 @@ import {Shortcuts} from './components/shortcuts.js'
 import {TextInput} from './components/text-input.js'
 import {clickTargetAt, findFrameRow, frameRowSpan, type ClickTarget} from './lib/click-map.js'
 import {formatBytes, formatDuration, formatEta, formatSpeed, shortenPath, truncate, wrapText} from './lib/format.js'
-import {GUIDE, GUIDE_NOTE, homeHints} from './lib/guide.js'
+import {homeHints} from './lib/guide.js'
 import {addToHistory, loadHistory} from './lib/history.js'
 import {SITE_LINE, detectPlatform, isProbablyUrl, type Platform} from './lib/platforms.js'
-import {type DownloadFormat} from './lib/args.js'
+import {homePath, updateSettings, type Quality} from './lib/settings.js'
 import {revealInFolder, revealLabel} from './lib/reveal.js'
 import {useMouseClick} from './lib/use-mouse-click.js'
+import {SettingsPanel} from './components/settings-panel.js'
 import {nextThemeMode, ThemeProvider, type ThemeMode, useTheme} from './theme.js'
 import {
   buildChoices,
-  choiceForMode,
+  choiceForQuality,
   download,
   ensureYtDlp,
   findFfmpeg,
@@ -135,19 +136,27 @@ type AppProps = {
   clipboardUrl?: string
   initialThemeMode?: ThemeMode
   outDir?: string
-  format?: DownloadFormat
+  quality?: Quality
   onOutcome: (outcome: Outcome) => void
 }
 
 export function App({initialThemeMode = 'auto', ...props}: AppProps) {
   const [themeMode, setThemeMode] = useState(initialThemeMode)
+  const applyTheme = useCallback((mode: ThemeMode) => {
+    setThemeMode(mode)
+    updateSettings({theme: mode})
+  }, [])
   const cycleTheme = useCallback(() => {
-    setThemeMode(nextThemeMode)
+    setThemeMode(mode => {
+      const next = nextThemeMode(mode)
+      updateSettings({theme: next})
+      return next
+    })
   }, [])
 
   return (
     <ThemeProvider mode={themeMode}>
-      <AppContent {...props} cycleTheme={cycleTheme} />
+      <AppContent {...props} applyTheme={applyTheme} cycleTheme={cycleTheme} />
     </ThemeProvider>
   )
 }
@@ -155,16 +164,18 @@ export function App({initialThemeMode = 'auto', ...props}: AppProps) {
 function AppContent({
   initialUrl,
   clipboardUrl,
-  outDir = OUT_DIR,
-  format,
+  outDir: initialOutDir = OUT_DIR,
+  quality: initialQuality = 'ask',
   onOutcome,
+  applyTheme,
   cycleTheme,
 }: {
   initialUrl?: string
   clipboardUrl?: string
   outDir?: string
-  format?: DownloadFormat
+  quality?: Quality
   onOutcome: (outcome: Outcome) => void
+  applyTheme: (mode: ThemeMode) => void
   cycleTheme: () => void
 }) {
   const theme = useTheme()
@@ -181,7 +192,18 @@ function AppContent({
   const infoJsonRef = useRef<string | undefined>(undefined)
   const abortRef = useRef<AbortController | undefined>(undefined)
   const [phase, setPhase] = useState<Phase>(initialUrl ? {name: 'probing', status: '准备中…'} : {name: 'input'})
-  const [guideOpen, setGuideOpen] = useState(false)
+  const [outDir, setOutDir] = useState(initialOutDir)
+  const [quality, setQuality] = useState<Quality>(initialQuality)
+  const [settingsOpen, setSettingsOpen] = useState(false)
+  const [settingsEditing, setSettingsEditing] = useState(false)
+  const settingsEditingRef = useRef(false)
+  const settingsActionRef = useRef<() => void>(() => {})
+  const settingsCancelRef = useRef<() => void>(() => {})
+  const settingsClickRef = useRef<Record<string, () => void>>({})
+  const outDirRef = useRef(initialOutDir)
+  const qualityRef = useRef<Quality>(initialQuality)
+  outDirRef.current = outDir
+  qualityRef.current = quality
 
   const columns = stdout?.columns && stdout.columns > 0 ? stdout.columns : 80
   const boxWidth = Math.max(14, Math.min(64, columns - 6))
@@ -200,8 +222,9 @@ function AppContent({
       }
       try {
         const ffmpegLocation = await findFfmpeg()
-        await fs.mkdir(outDir, {recursive: true})
-        const base = {ytdlp: ytdlpRef.current, ffmpegLocation, url: pageUrl, choice, outDir}
+        const dir = outDirRef.current
+        await fs.mkdir(dir, {recursive: true})
+        const base = {ytdlp: ytdlpRef.current, ffmpegLocation, url: pageUrl, choice, outDir: dir}
         let filepath: string
         try {
           // reuse the probe's metadata — starts immediately instead of re-extracting
@@ -222,7 +245,7 @@ function AppContent({
         setPhase({name: 'error', message: error instanceof Error ? error.message : String(error)})
       }
     })()
-  }, [onOutcome, outDir])
+  }, [onOutcome])
 
   const startProbe = useCallback(async (targetUrl: string) => {
     const controller = new AbortController()
@@ -243,8 +266,9 @@ function AppContent({
       const built = buildChoices(videoInfo)
       setChoices(built)
       highlightRef.current = 0
-      if (format) {
-        startDownload(choiceForMode(built, format), targetUrl)
+      const selected = qualityRef.current
+      if (selected !== 'ask') {
+        startDownload(choiceForQuality(built, selected), targetUrl)
         return
       }
       setPhase({name: 'picking'})
@@ -252,7 +276,7 @@ function AppContent({
       if (controller.signal.aborted) return
       setPhase({name: 'error', message: error instanceof Error ? error.message : String(error)})
     }
-  }, [format, startDownload])
+  }, [startDownload])
 
   useEffect(() => {
     if (initialUrl) void startProbe(initialUrl)
@@ -279,8 +303,14 @@ function AppContent({
         cycleTheme()
         return
       }
-      if (key.escape && phase.name === 'input' && guideOpen) {
-        setGuideOpen(false)
+      if (key.ctrl && input === 'o' && phase.name === 'input') {
+        if (settingsOpen) closeSettings()
+        else setSettingsOpen(true)
+        return
+      }
+      if (key.escape && phase.name === 'input' && settingsOpen && !settingsEditingRef.current) {
+        setSettingsOpen(false)
+        setSettingsEditing(false)
         return
       }
       if (key.escape && (phase.name === 'picking' || phase.name === 'error' || phase.name === 'done')) resetToInput()
@@ -297,7 +327,8 @@ function AppContent({
       return
     }
     setUrl(trimmed)
-    setGuideOpen(false)
+    setSettingsOpen(false)
+    setSettingsEditing(false)
     void startProbe(trimmed)
   }
 
@@ -309,10 +340,39 @@ function AppContent({
     if (choice) startDownload(choice, url)
   }
 
+  const closeSettings = () => {
+    setSettingsOpen(false)
+    setSettingsEditing(false)
+  }
+  const applyOutDir = (resolved: string) => {
+    setOutDir(resolved)
+    const downloads = path.join(os.homedir(), 'Downloads')
+    updateSettings({outDir: resolved === downloads ? null : homePath(resolved)})
+  }
+  const applyQuality = (next: Quality) => {
+    setQuality(next)
+    updateSettings({quality: next})
+  }
+
   const hints: Array<[string, string]> =
-    phase.name === 'input'
-      ? [...homeHints(history.length > 0), ['^t', `主题:${theme.mode}`]]
-      : [...HINTS[phase.name], ['^t', `主题:${theme.mode}`]]
+    phase.name === 'input' && settingsOpen
+      ? settingsEditing
+        ? [
+            ['↵', '确定'],
+            ['esc', '取消'],
+            ['^c', '退出'],
+          ]
+        : [
+            ['↑↓', '选择'],
+            ['←→', '切换'],
+            ['↵', '修改'],
+            ['esc', '返回'],
+            ['^c', '退出'],
+            ['^t', `主题:${theme.mode}`],
+          ]
+      : phase.name === 'input'
+        ? [...homeHints(history.length > 0), ['^t', `主题:${theme.mode}`]]
+        : [...HINTS[phase.name], ['^t', `主题:${theme.mode}`]]
 
   // Anything a mouse user would expect to press is clickable. Targets are
   // found by their text in the rendered frame (see lib/click-map.ts), so
@@ -320,13 +380,16 @@ function AppContent({
   const hintAction = (key: string): (() => void) | undefined => {
     if (key === '^c') return () => exit()
     if (key === '^t') return cycleTheme
-    if (key === '?') return () => setGuideOpen(open => !open)
+    if (key === '^o') return () => (settingsOpen ? closeSettings() : setSettingsOpen(true))
     if (key === 'esc') {
       if (phase.name === 'probing' || phase.name === 'downloading') return cancelRun
-      if (phase.name === 'input' && guideOpen) return () => setGuideOpen(false)
+      if (phase.name === 'input' && settingsOpen) {
+        return () => (settingsEditingRef.current ? settingsCancelRef.current() : closeSettings())
+      }
       return resetToInput
     }
     if (key === '↵') {
+      if (phase.name === 'input' && settingsOpen) return () => settingsActionRef.current()
       if (phase.name === 'input') return () => handleUrlSubmit(urlInput)
       if (phase.name === 'picking') return () => handlePick({value: highlightRef.current})
       if (phase.name === 'error' || phase.name === 'done') return resetToInput
@@ -334,7 +397,12 @@ function AppContent({
     return undefined // ↑↓ / ↑ stay keyboard-only
   }
   const clickTargets: ClickTarget[] = []
-  if (phase.name === 'input') {
+  if (phase.name === 'input' && settingsOpen && !settingsEditing) {
+    for (const label of ['保存位置', '清晰度', '主题']) {
+      clickTargets.push({match: label, action: () => settingsClickRef.current[label]?.()})
+    }
+  }
+  if (phase.name === 'input' && !settingsOpen) {
     // the frame button rows above/below the label are part of the button
     clickTargets.push({match: `  ${ACTION}  `, padY: 1, action: () => handleUrlSubmit(urlInput)})
   }
@@ -376,7 +444,27 @@ function AppContent({
       <Text color={theme.gray} dimColor={theme.dimSecondary}>{SITE_LINE}</Text>
       <Gap />
 
-      {phase.name === 'input' && (
+      {phase.name === 'input' && settingsOpen && (
+        <Box flexDirection="column" alignItems="center">
+          <SettingsPanel
+            width={boxWidth}
+            outDir={outDir}
+            quality={quality}
+            themeMode={theme.mode}
+            onOutDir={applyOutDir}
+            onQuality={applyQuality}
+            onTheme={applyTheme}
+            onClose={closeSettings}
+            onEditingChange={setSettingsEditing}
+            editingRef={settingsEditingRef}
+            actionRef={settingsActionRef}
+            cancelRef={settingsCancelRef}
+            clickRef={settingsClickRef}
+          />
+        </Box>
+      )}
+
+      {phase.name === 'input' && !settingsOpen && (
         <Box flexDirection="column" alignItems="center">
           <FramedInput title="贴个链接" width={boxWidth} button={ACTION}>
             <TextInput
@@ -390,15 +478,8 @@ function AppContent({
               onTab={() => {
                 if (clipboardOffered) setUrlInput(clipboardUrl!)
               }}
-              onQuestion={() => setGuideOpen(open => !open)}
             />
           </FramedInput>
-          {guideOpen ? (
-            <Box flexDirection="column" alignItems="center" marginTop={1}>
-              <Text color={theme.gray} dimColor={theme.dimSecondary}>{GUIDE_NOTE}</Text>
-              <Shortcuts items={GUIDE} />
-            </Box>
-          ) : null}
           {phase.warning ? (
             <Text color={theme.gray} dimColor={theme.dimSecondary}>✗ {phase.warning}</Text>
           ) : clipboardOffered ? (

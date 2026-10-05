@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
-import {choiceForMode, planYtDlp, updateYtDlp, type DownloadChoice} from './ytdlp.js'
+import {choiceForMode, choiceForQuality, planYtDlp, updateYtDlp, type DownloadChoice} from './ytdlp.js'
 
 test('--best picks the first video and --mp3 picks audio', () => {
   const choices: DownloadChoice[] = [
@@ -15,6 +15,26 @@ test('--best picks the first video and --mp3 picks audio', () => {
   assert.equal(choiceForMode(choices, 'best').label, '1080p · mp4')
   assert.equal(choiceForMode(choices, 'mp3').kind, 'audio')
   assert.throws(() => choiceForMode([{label: 'audio', kind: 'audio', args: []}], 'best'), /没有视频/)
+})
+
+test('a saved resolution stays within that height when the video has it', () => {
+  const choices: DownloadChoice[] = [
+    {label: '1080p · mp4', kind: 'video', height: 1080, args: []},
+    {label: '720p · mp4', kind: 'video', height: 720, args: []},
+    {label: '仅音频 · mp3', kind: 'audio', args: []},
+  ]
+  assert.equal(choiceForQuality(choices, '1080').height, 1080)
+  assert.equal(choiceForQuality(choices, '720').height, 720)
+  assert.equal(choiceForQuality(choices, 'best').label, '1080p · mp4')
+  assert.equal(choiceForQuality(choices, 'mp3').kind, 'audio')
+})
+
+test('a saved resolution falls back to the closest available video', () => {
+  const onlyTall: DownloadChoice[] = [{label: '1080p · mp4', kind: 'video', height: 1080, args: []}]
+  assert.equal(choiceForQuality(onlyTall, '720').height, 1080)
+  const onlyShort: DownloadChoice[] = [{label: '720p · mp4', kind: 'video', height: 720, args: []}]
+  assert.equal(choiceForQuality(onlyShort, '1080').height, 720)
+  assert.throws(() => choiceForQuality([{label: 'audio', kind: 'audio', args: []}], '720'), /没有视频/)
 })
 
 test('leaves a system yt-dlp alone and only plans an update for the bundled copy', () => {

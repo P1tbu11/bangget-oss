@@ -65,5 +65,10 @@ export function isThemeMode(value: unknown): value is ThemeMode {
 }
 
 export function nextThemeMode(mode: ThemeMode): ThemeMode {
-  return THEME_MODES[(THEME_MODES.indexOf(mode) + 1) % THEME_MODES.length]!
+  return stepTheme(mode, 1)
+}
+
+export function stepTheme(mode: ThemeMode, direction: 1 | -1): ThemeMode {
+  const index = THEME_MODES.indexOf(mode)
+  return THEME_MODES[(index + direction + THEME_MODES.length) % THEME_MODES.length]!
 }
