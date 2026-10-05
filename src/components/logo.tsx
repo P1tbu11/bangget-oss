@@ -3,9 +3,9 @@ import {Box, Text} from 'ink'
 import {type Theme, useTheme} from '../theme.js'
 
 const ART = [
-  '▓ ▓ █▀█ ▀█▀ █▀▄█ █ █ █▀▀',
-  '▀█▀ █ ▓  ▓  █  ▓ ▓▀▄ ▀▀▓',
-  ' ▀  ▀▀▀ ▀▀▀ ▀  ▀ ▀ ▀ ▀▀▀',
+  '█▀▄ ▄▀▄ █▀▄█ █▀▀ █▀▀ █▀▀ ▀█▀',
+  '█▀█ █▀█ █  ▓ █ ▓ █ ▓ █▀▀  ▓ ',
+  '▀▀▀ ▀ ▀ ▀  ▀ ▀▀▄ ▀▀▄ ▀▀▀  ▀ ',
 ]
 const GRID = ART.map(line => [...line])
 const ROWS = GRID.length
@@ -50,7 +50,7 @@ function cellAt(ch: string, row: number, col: number, phase: Phase, t: number, d
 }
 
 function renderRow(row: number, phase: Phase, t: number, delays: number[], theme: Theme) {
-  // group consecutive same-color cells so each row is a few Text spans, not 24
+  // group consecutive same-color cells so each row is a few Text spans, not one per cell
   const segments: Array<{text: string; color?: string; dim: boolean}> = []
   GRID[row].forEach((ch, col) => {
     const cell = cellAt(ch, row, col, phase, t, delays[col], theme)

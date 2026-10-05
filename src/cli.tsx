@@ -12,29 +12,29 @@ import {isProbablyUrl} from './lib/platforms.js'
 const VERSION: string = createRequire(import.meta.url)('../package.json').version
 
 const HELP = `
-  yoinks — yoink any video. paste. yoink. done.
+  bangget — paste. bangget. done.
 
   Usage
-    $ yoinks [url]
+    $ bangget [url]
 
   Examples
-    $ yoinks https://youtu.be/dQw4w9WgXcQ
-    $ yoinks https://x.com/user/status/123456
-    $ yoinks                 (prompts for a url)
+    $ bangget https://youtu.be/dQw4w9WgXcQ
+    $ bangget https://x.com/user/status/123456
+    $ bangget                (prompts for a url)
 
   Options
     --theme <mode>  use auto, light, or dark for this run
     -h, --help      show this help
     -v, --version   show version
 
-  Downloads are saved to ~/Downloads.
+  Downloads are saved to ~/Downloads and revealed in your file manager.
   Powered by yt-dlp — YouTube, X, Instagram, Threads, TikTok & 1800+ sites.
 `
 
 const args = parseArgs(process.argv.slice(2))
 
 if (args.error) {
-  console.error(`yoinks: ${args.error}\nTry “yoinks --help” for usage.`)
+  console.error(`bangget: ${args.error}\nTry “bangget --help” for usage.`)
   process.exit(1)
 }
 
@@ -95,5 +95,5 @@ await waitUntilExit()
 
 if (isTTY) leaveAltScreen()
 if (outcome.filepath) {
-  console.log(`✓ yoinked → ${outcome.filepath}`)
+  console.log(`✓ got it → ${outcome.filepath}`)
 }
