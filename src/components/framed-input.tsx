@@ -1,9 +1,10 @@
 import React, {type ReactNode} from 'react'
 import {Box, Text} from 'ink'
+import {displayWidth} from '../lib/format.js'
 import {useTheme} from '../theme.js'
 
 /** Total columns the button occupies (label + 2 cells padding per side). */
-const frameButtonWidth = (label: string) => label.length + 4
+const frameButtonWidth = (label: string) => displayWidth(label) + 4
 
 /**
  * A single-line input frame with the title sitting on the top border,
@@ -32,7 +33,8 @@ export function FramedInput({
 }) {
   const theme = useTheme()
   const inner = width - 2
-  const tail = Math.max(0, inner - title.length - 3)
+  // title.length counts characters; CJK takes two columns and would wrap the border
+  const tail = Math.max(0, inner - displayWidth(title) - 3)
   const buttonW = button ? frameButtonWidth(button) : 0
   const fillColor = buttonDim ? theme.gray : theme.primary
   return (

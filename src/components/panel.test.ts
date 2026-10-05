@@ -34,6 +34,21 @@ test('forced themes paint native border cells with the theme background', async 
     assert.match(renderPanel('light'), /\x1b\[48;2;255;255;255m/)
     assert.match(renderPanel('dark'), /\x1b\[48;2;24;24;27m/)
     assert.doesNotMatch(renderPanel('auto'), /\x1b\[48;2;/)
+
+    const {displayWidth} = await import('../lib/format.js')
+    const stripAnsi = (text: string) => text.replace(/\x1b\[[0-9;]*m/g, '')
+    const top = stripAnsi(
+      renderToString(
+        React.createElement(Panel, {
+          title: '下载',
+          width: 38,
+          children: React.createElement(Text, null, 'item'),
+        }),
+      ),
+    )
+      .split('\n')
+      .find(line => line.includes('╭'))
+    assert.equal(displayWidth(top ?? ''), 38)
   } finally {
     if (previousForceColor === undefined) delete process.env.FORCE_COLOR
     else process.env.FORCE_COLOR = previousForceColor

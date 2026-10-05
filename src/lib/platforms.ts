@@ -1,3 +1,5 @@
+export const SITE_LINE = 'youtube · bilibili · x · instagram · threads · tiktok · 等 1800+'
+
 export type Platform = {
   key: string
   label: string
@@ -5,6 +7,7 @@ export type Platform = {
 
 const PLATFORMS: Array<{hosts: string[]; platform: Platform}> = [
   {hosts: ['youtube.com', 'youtu.be', 'music.youtube.com'], platform: {key: 'youtube', label: 'YouTube'}},
+  {hosts: ['bilibili.com', 'bilibili.tv', 'b23.tv'], platform: {key: 'bilibili', label: 'Bilibili'}},
   {hosts: ['x.com', 'twitter.com'], platform: {key: 'x', label: 'X / Twitter'}},
   {hosts: ['instagram.com'], platform: {key: 'instagram', label: 'Instagram'}},
   {hosts: ['threads.net', 'threads.com'], platform: {key: 'threads', label: 'Threads'}},
@@ -20,7 +23,7 @@ export function detectPlatform(url: string): Platform {
   try {
     hostname = new URL(url).hostname.toLowerCase()
   } catch {
-    return {key: 'unknown', label: 'Unknown site'}
+    return {key: 'unknown', label: '未知站点'}
   }
 
   for (const {hosts, platform} of PLATFORMS) {

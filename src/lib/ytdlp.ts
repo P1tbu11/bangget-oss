@@ -9,6 +9,20 @@ import {formatBytes} from './format.js'
 
 const BANGGET_DIR = path.join(os.homedir(), '.bangget', 'bin')
 const RELEASE_BASE = 'https://github.com/yt-dlp/yt-dlp/releases/latest/download'
+const UPDATE_TIMEOUT_MS = 30_000
+
+export type YtDlpPlan = 'system' | 'update-bundled' | 'download'
+
+/** A yt-dlp already on PATH is the user's. Only the copy bangget downloaded gets `yt-dlp -U`. */
+export function planYtDlp(systemWorks: boolean, bundledWorks: boolean): YtDlpPlan {
+  if (systemWorks) return 'system'
+  if (bundledWorks) return 'update-bundled'
+  return 'download'
+}
+
+export function bundledYtDlpPath(): string {
+  return path.join(BANGGET_DIR, process.platform === 'win32' ? 'yt-dlp.exe' : 'yt-dlp')
+}
 
 function ytDlpAssetName(): string {
   if (process.platform === 'win32') return 'yt-dlp.exe'
@@ -32,23 +46,46 @@ function commandWorks(cmd: string, args: string[]): Promise<boolean> {
   })
 }
 
+/** Run `yt-dlp -U`. A failure leaves the existing binary in place. */
+export function updateYtDlp(binary: string, signal?: AbortSignal): Promise<boolean> {
+  return new Promise(resolve => {
+    let child: ChildProcess
+    try {
+      child = spawn(binary, ['-U'], {stdio: 'ignore', timeout: UPDATE_TIMEOUT_MS, signal})
+    } catch {
+      resolve(false)
+      return
+    }
+    child.on('error', () => resolve(false))
+    child.on('close', code => resolve(code === 0))
+  })
+}
+
 /**
  * Resolve a usable yt-dlp binary: system install first, then a previously
- * downloaded copy, then download the standalone binary from GitHub releases.
+ * downloaded copy (updated on startup), then download the standalone binary.
  */
 export async function ensureYtDlp(onStatus: (message: string) => void, signal?: AbortSignal): Promise<string> {
-  if (await commandWorks('yt-dlp', ['--version'])) return 'yt-dlp'
+  const systemWorks = await commandWorks('yt-dlp', ['--version'])
+  const local = bundledYtDlpPath()
+  const bundledWorks = systemWorks ? false : await commandWorks(local, ['--version'])
+  const plan = planYtDlp(systemWorks, bundledWorks)
+  if (plan === 'system') return 'yt-dlp'
 
-  const local = path.join(BANGGET_DIR, process.platform === 'win32' ? 'yt-dlp.exe' : 'yt-dlp')
-  if (await commandWorks(local, ['--version'])) return local
+  if (plan === 'update-bundled') {
+    onStatus('正在更新 yt-dlp…')
+    await updateYtDlp(local, signal)
+    if (signal?.aborted) return local
+    if (await commandWorks(local, ['--version'])) return local
+  }
 
-  onStatus('first run: fetching yt-dlp…')
+  onStatus('首次运行，正在获取 yt-dlp…')
   await fs.mkdir(BANGGET_DIR, {recursive: true})
 
   const url = `${RELEASE_BASE}/${ytDlpAssetName()}`
   const response = await fetch(url, {signal})
   if (!response.ok || !response.body) {
-    throw new Error(`Could not download yt-dlp (${response.status}). Check your connection and try again.`)
+    throw new Error(`无法下载 yt-dlp（${response.status}）。请检查网络后重试。`)
   }
 
   const tmp = `${local}.download`
@@ -124,7 +161,7 @@ export async function probe(ytdlp: string, url: string, signal?: AbortSignal): P
   try {
     info = JSON.parse(stdout) as VideoInfo
   } catch {
-    throw new Error('Could not parse video info from yt-dlp.')
+    throw new Error('无法解析视频信息。')
   }
 
   const infoJsonPath = path.join(os.tmpdir(), `bangget-info-${process.pid}-${Date.now()}.json`)
@@ -172,7 +209,7 @@ export function buildChoices(info: VideoInfo): DownloadChoice[] {
   if (choices.length === 0) {
     choices.push({
       kind: 'video',
-      label: 'best available · mp4',
+      label: '最佳可用 · mp4',
       args: ['-f', 'bv*+ba/b', '--merge-output-format', 'mp4'],
     })
   }
@@ -180,11 +217,19 @@ export function buildChoices(info: VideoInfo): DownloadChoice[] {
   const audioSizeLabel = audioSize ? ` · ~${formatBytes(audioSize)}` : ''
   choices.push({
     kind: 'audio',
-    label: `audio only · mp3${audioSizeLabel}`,
+    label: `仅音频 · mp3${audioSizeLabel}`,
     args: ['-f', 'ba/b', '-x', '--audio-format', 'mp3', '--audio-quality', '0'],
   })
 
   return choices
+}
+
+/** `--best` takes the highest video row. `--mp3` takes the audio row. Both skip the picker. */
+export function choiceForMode(choices: DownloadChoice[], mode: 'best' | 'mp3'): DownloadChoice {
+  const choice =
+    mode === 'mp3' ? [...choices].reverse().find(item => item.kind === 'audio') : choices.find(item => item.kind === 'video')
+  if (!choice) throw new Error(mode === 'mp3' ? '这个视频没有音频' : '这个链接没有视频')
+  return choice
 }
 
 function scoreVideo(f: RawFormat): number {
@@ -304,13 +349,13 @@ export function download(
       if (signal?.aborted) {
         // cancelled on purpose — don't leave half-written files behind
         void removePartials(destinations)
-        reject(new Error('Download cancelled.'))
+        reject(new Error('已取消下载。'))
         return
       }
       if (code === 0 && filepath) {
         resolve(filepath)
       } else {
-        reject(new Error(cleanYtDlpError(stderr) || `Download failed (yt-dlp exit code ${code}).`))
+        reject(new Error(cleanYtDlpError(stderr) || `下载失败（yt-dlp 退出码 ${code}）。`))
       }
     })
   })

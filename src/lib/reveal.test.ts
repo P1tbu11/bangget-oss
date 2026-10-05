@@ -7,7 +7,7 @@ test('macOS selects the file in Finder instead of only opening the folder', () =
     command: 'open',
     args: ['-R', '/Users/me/Downloads/clip.mp4'],
   })
-  assert.equal(revealLabel('darwin'), 'opened in Finder:')
+  assert.equal(revealLabel('darwin'), '已在访达中打开：')
 })
 
 test('Windows selects the file and Linux opens the parent folder', () => {

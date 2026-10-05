@@ -1,5 +1,6 @@
 import React, {type ReactNode} from 'react'
 import {Box, Text} from 'ink'
+import {displayWidth} from '../lib/format.js'
 import {useTheme} from '../theme.js'
 
 /**
@@ -10,7 +11,7 @@ import {useTheme} from '../theme.js'
 export function Panel({title, width, children}: {title: string; width: number; children: ReactNode}) {
   const theme = useTheme()
   const inner = width - 2
-  const tail = Math.max(0, inner - title.length - 3)
+  const tail = Math.max(0, inner - displayWidth(title) - 3)
   return (
     <Box flexDirection="column" width={width}>
       <Text>

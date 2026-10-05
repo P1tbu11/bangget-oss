@@ -1,5 +1,6 @@
 import React, {useRef, useState} from 'react'
 import {Text, useInput} from 'ink'
+import {isHelpShortcut} from '../lib/guide.js'
 import {stripMouseReports} from '../lib/use-mouse-click.js'
 import {useTheme} from '../theme.js'
 
@@ -16,6 +17,8 @@ type Props = {
   submitOnPaste?: (value: string) => boolean
   /** tab pressed — accept a suggestion, etc. */
   onTab?: () => void
+  /** `?` on an empty field. A question mark inside a url still types. */
+  onQuestion?: () => void
 }
 
 const wordLeft = (text: string, from: number) => {
@@ -47,6 +50,7 @@ export function TextInput({
   history = [],
   submitOnPaste,
   onTab,
+  onQuestion,
 }: Props) {
   const theme = useTheme()
   const [cursorState, setCursorState] = useState(value.length)
@@ -92,6 +96,10 @@ export function TextInput({
     }
     if (key.tab) {
       onTab?.()
+      return
+    }
+    if (onQuestion && isHelpShortcut(input, value === '' && selection === null)) {
+      onQuestion()
       return
     }
     if (key.pageUp || key.pageDown) return

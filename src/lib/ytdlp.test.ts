@@ -1,0 +1,45 @@
+import assert from 'node:assert/strict'
+import {spawnSync} from 'node:child_process'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import test from 'node:test'
+import {choiceForMode, planYtDlp, updateYtDlp, type DownloadChoice} from './ytdlp.js'
+
+test('--best picks the first video and --mp3 picks audio', () => {
+  const choices: DownloadChoice[] = [
+    {label: '1080p · mp4', kind: 'video', args: ['-f', '1080']},
+    {label: '720p · mp4', kind: 'video', args: ['-f', '720']},
+    {label: 'audio only · mp3', kind: 'audio', args: ['-x']},
+  ]
+  assert.equal(choiceForMode(choices, 'best').label, '1080p · mp4')
+  assert.equal(choiceForMode(choices, 'mp3').kind, 'audio')
+  assert.throws(() => choiceForMode([{label: 'audio', kind: 'audio', args: []}], 'best'), /没有视频/)
+})
+
+test('leaves a system yt-dlp alone and only plans an update for the bundled copy', () => {
+  assert.equal(planYtDlp(true, true), 'system')
+  assert.equal(planYtDlp(true, false), 'system')
+  assert.equal(planYtDlp(false, true), 'update-bundled')
+  assert.equal(planYtDlp(false, false), 'download')
+})
+
+test('updater invokes yt-dlp -U and reports failure without throwing', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bangget-ytdlp-'))
+  const log = path.join(dir, 'args.txt')
+  const binary = path.join(dir, 'yt-dlp')
+  fs.writeFileSync(binary, `#!/bin/sh\nprintf '%s\\n' "$1" > '${log}'\nexit 0\n`)
+  fs.chmodSync(binary, 0o755)
+  try {
+    assert.equal(await updateYtDlp(binary), true)
+    assert.equal(fs.readFileSync(log, 'utf8').trim(), '-U')
+
+    const broken = path.join(dir, 'broken')
+    fs.writeFileSync(broken, '#!/bin/sh\nexit 1\n')
+    fs.chmodSync(broken, 0o755)
+    assert.equal(await updateYtDlp(broken), false)
+    assert.equal(spawnSync(broken, ['-U']).status, 1)
+  } finally {
+    fs.rmSync(dir, {recursive: true, force: true})
+  }
+})

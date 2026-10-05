@@ -3,7 +3,7 @@ import {createRequire} from 'node:module'
 import {render} from 'ink'
 import {App, type Outcome} from './app.js'
 import {captureFrames} from './lib/click-map.js'
-import {parseArgs} from './lib/args.js'
+import {parseArgs, resolveOutDir} from './lib/args.js'
 import {readClipboard} from './lib/clipboard.js'
 import {isProbablyUrl} from './lib/platforms.js'
 
@@ -12,29 +12,35 @@ import {isProbablyUrl} from './lib/platforms.js'
 const VERSION: string = createRequire(import.meta.url)('../package.json').version
 
 const HELP = `
-  bangget — paste. bangget. done.
+  bangget — 贴上链接，帮你 get。
 
-  Usage
-    $ bangget [url]
+  用法
+    $ bangget [链接]
 
-  Examples
+  例子
     $ bangget https://youtu.be/dQw4w9WgXcQ
-    $ bangget https://x.com/user/status/123456
-    $ bangget                (prompts for a url)
+    $ bangget -o ~/Movies https://youtu.be/dQw4w9WgXcQ
+    $ bangget --mp3 https://youtu.be/dQw4w9WgXcQ
+    $ bangget                （打开后再贴链接）
 
-  Options
-    --theme <mode>  use auto, light, or dark for this run
-    -h, --help      show this help
-    -v, --version   show version
+  选项
+    -o, --output <目录>  保存位置（默认 ~/Downloads）
+    --best               直接下最高清晰度
+    --mp3                只下音频
+    --theme <模式>       这次用 auto、light 或 dark
+    -h, --help           看这份说明
+    -v, --version        版本
 
-  Downloads are saved to ~/Downloads and revealed in your file manager.
-  Powered by yt-dlp — YouTube, X, Instagram, Threads, TikTok & 1800+ sites.
+  下完后会在访达或文件管理器里定位到文件。
+  系统里已有 yt-dlp 时，bangget 直接用它，不会自动升级。
+  否则使用 ~/.bangget/bin 里的那份，并在启动时更新。
+  由 yt-dlp 支持：YouTube、哔哩哔哩、X、Instagram、Threads、TikTok 等 1800+ 站点。
 `
 
 const args = parseArgs(process.argv.slice(2))
 
 if (args.error) {
-  console.error(`bangget: ${args.error}\nTry “bangget --help” for usage.`)
+  console.error(`bangget: ${args.error}\n用法见 bangget --help`)
   process.exit(1)
 }
 
@@ -46,6 +52,14 @@ if (args.help) {
 if (args.version) {
   console.log(VERSION)
   process.exit(0)
+}
+
+let outDir: string
+try {
+  outDir = resolveOutDir(args.outDir)
+} catch (error) {
+  console.error(`bangget: ${error instanceof Error ? error.message : String(error)}`)
+  process.exit(1)
 }
 
 const initialUrl = args.initialUrl
@@ -85,6 +99,8 @@ const {waitUntilExit} = render(
     initialUrl={initialUrl}
     clipboardUrl={clipboardUrl}
     initialThemeMode={initialThemeMode}
+    outDir={outDir}
+    format={args.format}
     onOutcome={result => (outcome = result)}
   />,
   // keep a copy of every frame so clicks can be hit-tested against it
@@ -95,5 +111,5 @@ await waitUntilExit()
 
 if (isTTY) leaveAltScreen()
 if (outcome.filepath) {
-  console.log(`✓ got it → ${outcome.filepath}`)
+  console.log(`✓ 下好了 → ${outcome.filepath}`)
 }

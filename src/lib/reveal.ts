@@ -12,9 +12,9 @@ export function revealSpec(platform: NodeJS.Platform, filepath: string): RevealS
 }
 
 export function revealLabel(platform: NodeJS.Platform): string {
-  if (platform === 'darwin') return 'opened in Finder:'
-  if (platform === 'win32') return 'opened in Explorer:'
-  return 'opened the folder:'
+  if (platform === 'darwin') return '已在访达中打开：'
+  if (platform === 'win32') return '已在资源管理器中打开：'
+  return '已打开所在文件夹：'
 }
 
 /** Ask the OS file manager to show this file. False when this platform has no opener. */

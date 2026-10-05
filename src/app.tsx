@@ -1,4 +1,5 @@
 import React, {useCallback, useEffect, useRef, useState} from 'react'
+import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import {Box, Text, useApp, useInput, useStdout} from 'ink'
@@ -13,13 +14,16 @@ import {Shortcuts} from './components/shortcuts.js'
 import {TextInput} from './components/text-input.js'
 import {clickTargetAt, findFrameRow, frameRowSpan, type ClickTarget} from './lib/click-map.js'
 import {formatBytes, formatDuration, formatEta, formatSpeed, shortenPath, truncate, wrapText} from './lib/format.js'
+import {GUIDE, GUIDE_NOTE, homeHints} from './lib/guide.js'
 import {addToHistory, loadHistory} from './lib/history.js'
-import {detectPlatform, isProbablyUrl, type Platform} from './lib/platforms.js'
+import {SITE_LINE, detectPlatform, isProbablyUrl, type Platform} from './lib/platforms.js'
+import {type DownloadFormat} from './lib/args.js'
 import {revealInFolder, revealLabel} from './lib/reveal.js'
 import {useMouseClick} from './lib/use-mouse-click.js'
 import {nextThemeMode, ThemeProvider, type ThemeMode, useTheme} from './theme.js'
 import {
   buildChoices,
+  choiceForMode,
   download,
   ensureYtDlp,
   findFfmpeg,
@@ -31,8 +35,8 @@ import {
 
 const OUT_DIR = path.join(os.homedir(), 'Downloads')
 const ACTION = 'bangget'
-const DONE_LABEL = '↵ bangget another'
-const TAGLINE = 'paste. bangget. done.'
+const DONE_LABEL = '↵ 再来一条'
+const TAGLINE = '贴上链接，帮你 get'
 
 const choiceLabel = (choice: DownloadChoice) => `${choice.kind === 'audio' ? '♪ ' : '▶ '}${choice.label}`
 
@@ -69,12 +73,12 @@ const Gap = ({lines = 1}: {lines?: number}) => (
 // otherwise the whole layout shifts on every progress update
 function partLabel(progress: DownloadProgress): string {
   // explains the bar resetting between files (video, then audio)
-  return progress.totalParts > 1 ? `part ${progress.part + 1}/${progress.totalParts}  ` : ''
+  return progress.totalParts > 1 ? `第 ${progress.part + 1}/${progress.totalParts} 段  ` : ''
 }
 
 function downloadMeta(progress: DownloadProgress): string {
   const speed = progress.speed ? formatSpeed(progress.speed) : ''
-  const eta = progress.eta ? `${formatEta(progress.eta)} left` : ''
+  const eta = progress.eta ? `剩余 ${formatEta(progress.eta)}` : ''
   return `${partLabel(progress)}${speed.padStart(10)}  ${eta.padEnd(12)}`
 }
 
@@ -103,26 +107,26 @@ type Phase =
 const HINTS: Record<Phase['name'], Array<[string, string]>> = {
   input: [
     ['↵', 'bangget'],
-    ['^c', 'quit'],
+    ['^c', '退出'],
   ],
   probing: [
-    ['esc', 'cancel'],
-    ['^c', 'quit'],
+    ['esc', '取消'],
+    ['^c', '退出'],
   ],
   picking: [
-    ['↑↓', 'choose'],
+    ['↑↓', '选择'],
     ['↵', 'bangget'],
-    ['esc', 'back'],
-    ['^c', 'quit'],
+    ['esc', '返回'],
+    ['^c', '退出'],
   ],
   downloading: [
-    ['esc', 'cancel'],
-    ['^c', 'quit'],
+    ['esc', '取消'],
+    ['^c', '退出'],
   ],
-  done: [['^c', 'quit']],
+  done: [['^c', '退出']],
   error: [
-    ['↵', 'try again'],
-    ['^c', 'quit'],
+    ['↵', '重试'],
+    ['^c', '退出'],
   ],
 }
 
@@ -130,6 +134,8 @@ type AppProps = {
   initialUrl?: string
   clipboardUrl?: string
   initialThemeMode?: ThemeMode
+  outDir?: string
+  format?: DownloadFormat
   onOutcome: (outcome: Outcome) => void
 }
 
@@ -149,11 +155,15 @@ export function App({initialThemeMode = 'auto', ...props}: AppProps) {
 function AppContent({
   initialUrl,
   clipboardUrl,
+  outDir = OUT_DIR,
+  format,
   onOutcome,
   cycleTheme,
 }: {
   initialUrl?: string
   clipboardUrl?: string
+  outDir?: string
+  format?: DownloadFormat
   onOutcome: (outcome: Outcome) => void
   cycleTheme: () => void
 }) {
@@ -170,36 +180,79 @@ function AppContent({
   const highlightRef = useRef(0) // choice under the cursor, for the ↵ hint click
   const infoJsonRef = useRef<string | undefined>(undefined)
   const abortRef = useRef<AbortController | undefined>(undefined)
-  const [phase, setPhase] = useState<Phase>(initialUrl ? {name: 'probing', status: 'warming up…'} : {name: 'input'})
+  const [phase, setPhase] = useState<Phase>(initialUrl ? {name: 'probing', status: '准备中…'} : {name: 'input'})
+  const [guideOpen, setGuideOpen] = useState(false)
 
   const columns = stdout?.columns && stdout.columns > 0 ? stdout.columns : 80
   const boxWidth = Math.max(14, Math.min(64, columns - 6))
   const contentWidth = Math.max(10, Math.min(columns - 4, 78))
 
+  const startDownload = useCallback((choice: DownloadChoice, pageUrl: string) => {
+    const controller = new AbortController()
+    abortRef.current = controller
+    setPhase({name: 'downloading', choice, processing: false})
+    void (async () => {
+      const handlers = {
+        onProgress: (progress: DownloadProgress) =>
+          setPhase(prev => (prev.name === 'downloading' ? {...prev, progress, processing: false} : prev)),
+        onProcessing: () =>
+          setPhase(prev => (prev.name === 'downloading' ? {...prev, processing: true} : prev)),
+      }
+      try {
+        const ffmpegLocation = await findFfmpeg()
+        await fs.mkdir(outDir, {recursive: true})
+        const base = {ytdlp: ytdlpRef.current, ffmpegLocation, url: pageUrl, choice, outDir}
+        let filepath: string
+        try {
+          // reuse the probe's metadata — starts immediately instead of re-extracting
+          filepath = await download({...base, infoJsonPath: infoJsonRef.current}, handlers, controller.signal)
+        } catch (error) {
+          if (controller.signal.aborted) throw error
+          // media urls in the cached info can expire — retry with a fresh extraction
+          setPhase(prev =>
+            prev.name === 'downloading' ? {...prev, progress: undefined, refreshing: true} : prev,
+          )
+          filepath = await download(base, handlers, controller.signal)
+        }
+        onOutcome({filepath})
+        setHistory(addToHistory(pageUrl))
+        setPhase({name: 'done', filepath, revealed: revealInFolder(filepath)})
+      } catch (error) {
+        if (controller.signal.aborted) return
+        setPhase({name: 'error', message: error instanceof Error ? error.message : String(error)})
+      }
+    })()
+  }, [onOutcome, outDir])
+
   const startProbe = useCallback(async (targetUrl: string) => {
     const controller = new AbortController()
     abortRef.current = controller
     setPlatform(detectPlatform(targetUrl))
-    setPhase({name: 'probing', status: 'warming up…'})
+    setPhase({name: 'probing', status: '准备中…'})
     try {
       const ytdlp =
         ytdlpRef.current ||
         (await ensureYtDlp(status => setPhase({name: 'probing', status}), controller.signal))
       ytdlpRef.current = ytdlp
       if (controller.signal.aborted) return
-      setPhase({name: 'probing', status: 'fetching video info…'})
+      setPhase({name: 'probing', status: '正在获取视频信息…'})
       const {info: videoInfo, infoJsonPath} = await probe(ytdlp, targetUrl, controller.signal)
       if (controller.signal.aborted) return
       infoJsonRef.current = infoJsonPath
       setInfo(videoInfo)
-      setChoices(buildChoices(videoInfo))
+      const built = buildChoices(videoInfo)
+      setChoices(built)
       highlightRef.current = 0
+      if (format) {
+        startDownload(choiceForMode(built, format), targetUrl)
+        return
+      }
       setPhase({name: 'picking'})
     } catch (error) {
       if (controller.signal.aborted) return
       setPhase({name: 'error', message: error instanceof Error ? error.message : String(error)})
     }
-  }, [])
+  }, [format, startDownload])
 
   useEffect(() => {
     if (initialUrl) void startProbe(initialUrl)
@@ -226,6 +279,10 @@ function AppContent({
         cycleTheme()
         return
       }
+      if (key.escape && phase.name === 'input' && guideOpen) {
+        setGuideOpen(false)
+        return
+      }
       if (key.escape && (phase.name === 'picking' || phase.name === 'error' || phase.name === 'done')) resetToInput()
       if (key.escape && (phase.name === 'probing' || phase.name === 'downloading')) cancelRun()
       if (key.return && (phase.name === 'error' || phase.name === 'done')) resetToInput()
@@ -236,10 +293,11 @@ function AppContent({
   const handleUrlSubmit = (value: string) => {
     const trimmed = value.trim()
     if (!isProbablyUrl(trimmed)) {
-      setPhase({name: 'input', warning: 'that doesn’t look like a link — paste a full url'})
+      setPhase({name: 'input', warning: '这不像链接，请贴完整网址'})
       return
     }
     setUrl(trimmed)
+    setGuideOpen(false)
     void startProbe(trimmed)
   }
 
@@ -248,45 +306,13 @@ function AppContent({
 
   const handlePick = (item: {value: number}) => {
     const choice = choices[item.value]
-    const controller = new AbortController()
-    abortRef.current = controller
-    setPhase({name: 'downloading', choice, processing: false})
-    void (async () => {
-      const handlers = {
-        onProgress: (progress: DownloadProgress) =>
-          setPhase(prev => (prev.name === 'downloading' ? {...prev, progress, processing: false} : prev)),
-        onProcessing: () =>
-          setPhase(prev => (prev.name === 'downloading' ? {...prev, processing: true} : prev)),
-      }
-      try {
-        const ffmpegLocation = await findFfmpeg()
-        const base = {ytdlp: ytdlpRef.current, ffmpegLocation, url, choice, outDir: OUT_DIR}
-        let filepath: string
-        try {
-          // reuse the probe's metadata — starts immediately instead of re-extracting
-          filepath = await download({...base, infoJsonPath: infoJsonRef.current}, handlers, controller.signal)
-        } catch (error) {
-          if (controller.signal.aborted) throw error
-          // media urls in the cached info can expire — retry with a fresh extraction
-          setPhase(prev =>
-            prev.name === 'downloading' ? {...prev, progress: undefined, refreshing: true} : prev,
-          )
-          filepath = await download(base, handlers, controller.signal)
-        }
-        onOutcome({filepath})
-        setHistory(addToHistory(url))
-        setPhase({name: 'done', filepath, revealed: revealInFolder(filepath)})
-      } catch (error) {
-        if (controller.signal.aborted) return
-        setPhase({name: 'error', message: error instanceof Error ? error.message : String(error)})
-      }
-    })()
+    if (choice) startDownload(choice, url)
   }
 
-  let hints: Array<[string, string]> = [...HINTS[phase.name], ['^t', `theme:${theme.mode}`]]
-  if (phase.name === 'input' && history.length > 0) {
-    hints = [hints[0]!, ['↑', 'history'], ...hints.slice(1)]
-  }
+  const hints: Array<[string, string]> =
+    phase.name === 'input'
+      ? [...homeHints(history.length > 0), ['^t', `主题:${theme.mode}`]]
+      : [...HINTS[phase.name], ['^t', `主题:${theme.mode}`]]
 
   // Anything a mouse user would expect to press is clickable. Targets are
   // found by their text in the rendered frame (see lib/click-map.ts), so
@@ -294,7 +320,12 @@ function AppContent({
   const hintAction = (key: string): (() => void) | undefined => {
     if (key === '^c') return () => exit()
     if (key === '^t') return cycleTheme
-    if (key === 'esc') return phase.name === 'probing' || phase.name === 'downloading' ? cancelRun : resetToInput
+    if (key === '?') return () => setGuideOpen(open => !open)
+    if (key === 'esc') {
+      if (phase.name === 'probing' || phase.name === 'downloading') return cancelRun
+      if (phase.name === 'input' && guideOpen) return () => setGuideOpen(false)
+      return resetToInput
+    }
     if (key === '↵') {
       if (phase.name === 'input') return () => handleUrlSubmit(urlInput)
       if (phase.name === 'picking') return () => handlePick({value: highlightRef.current})
@@ -342,12 +373,12 @@ function AppContent({
       <Logo />
       <Gap />
       <Text color={theme.primary}>{TAGLINE}</Text>
-      <Text color={theme.gray} dimColor={theme.dimSecondary}>youtube · x · instagram · threads · tiktok · +1800 more</Text>
+      <Text color={theme.gray} dimColor={theme.dimSecondary}>{SITE_LINE}</Text>
       <Gap />
 
       {phase.name === 'input' && (
         <Box flexDirection="column" alignItems="center">
-          <FramedInput title="Paste a link" width={boxWidth} button={ACTION}>
+          <FramedInput title="贴个链接" width={boxWidth} button={ACTION}>
             <TextInput
               value={urlInput}
               onChange={setUrlInput}
@@ -359,21 +390,28 @@ function AppContent({
               onTab={() => {
                 if (clipboardOffered) setUrlInput(clipboardUrl!)
               }}
+              onQuestion={() => setGuideOpen(open => !open)}
             />
           </FramedInput>
+          {guideOpen ? (
+            <Box flexDirection="column" alignItems="center" marginTop={1}>
+              <Text color={theme.gray} dimColor={theme.dimSecondary}>{GUIDE_NOTE}</Text>
+              <Shortcuts items={GUIDE} />
+            </Box>
+          ) : null}
           {phase.warning ? (
             <Text color={theme.gray} dimColor={theme.dimSecondary}>✗ {phase.warning}</Text>
           ) : clipboardOffered ? (
-            <Text color={theme.gray} dimColor={theme.dimSecondary}>link in your clipboard — ⇥ to paste it</Text>
+            <Text color={theme.gray} dimColor={theme.dimSecondary}>剪贴板里有链接 — ⇥ 粘贴</Text>
           ) : clipboardAccepted ? (
-            <Text color={theme.gray} dimColor={theme.dimSecondary}>from your clipboard — ↵ to bangget it</Text>
+            <Text color={theme.gray} dimColor={theme.dimSecondary}>来自剪贴板 — ↵ 开始下载</Text>
           ) : null}
         </Box>
       )}
 
       {phase.name === 'probing' && (
         <Box flexDirection="column" alignItems="center">
-          <FramedInput title={platform ? platform.label : 'Paste a link'} width={boxWidth} button={ACTION} buttonDim>
+          <FramedInput title={platform ? platform.label : '贴个链接'} width={boxWidth} button={ACTION} buttonDim>
             <Text color={theme.gray} dimColor={theme.dimSecondary}>{url.length > boxWidth - 8 ? `${url.slice(0, boxWidth - 9)}…` : url}</Text>
           </FramedInput>
         </Box>
@@ -396,7 +434,7 @@ function AppContent({
               {info?.uploader ? ` · ${info.uploader}` : ''}
             </Text>
           </Box>
-          <Panel title="Download" width={38}>
+          <Panel title="下载" width={38}>
             <SelectInput
               indicatorComponent={ChoiceIndicator}
               itemComponent={ChoiceItem}
@@ -428,7 +466,7 @@ function AppContent({
                 <Text color={theme.primary}>
                   <Spinner type="dots" />
                 </Text>
-                <Text color={theme.gray} dimColor={theme.dimSecondary}> processing…</Text>
+                <Text color={theme.gray} dimColor={theme.dimSecondary}> 处理中…</Text>
               </Text>
             </>
           ) : phase.progress?.totalBytes ? (
@@ -443,7 +481,7 @@ function AppContent({
                 <Text color={theme.primary}>
                   <Spinner type="dots" />
                 </Text>
-                <Text color={theme.gray} dimColor={theme.dimSecondary}> downloading…</Text>
+                <Text color={theme.gray} dimColor={theme.dimSecondary}> 下载中…</Text>
               </Text>
               <Gap />
               <Text color={theme.gray} dimColor={theme.dimSecondary}>{indeterminateMeta(phase.progress)}</Text>
@@ -457,7 +495,7 @@ function AppContent({
                   <Spinner type="dots" />
                 </Text>
                 <Text color={theme.gray} dimColor={theme.dimSecondary}>
-                  {phase.refreshing ? ' link expired — grabbing a fresh one…' : ' starting download…'}
+                  {phase.refreshing ? ' 链接过期了，正在重新获取…' : ' 开始下载…'}
                 </Text>
               </Text>
             </>
@@ -468,8 +506,8 @@ function AppContent({
       {phase.name === 'done' && (
         <Box flexDirection="column" alignItems="center">
           <Text>
-            <Text bold color={theme.primary}>✓ got it! </Text>
-            <Text color={theme.primary}>{phase.revealed ? revealLabel(process.platform) : 'find your file in:'}</Text>
+            <Text bold color={theme.primary}>✓ 下好了 </Text>
+            <Text color={theme.primary}>{phase.revealed ? revealLabel(process.platform) : '文件在：'}</Text>
           </Text>
           <Text color={theme.gray} dimColor={theme.dimSecondary}>{shortenPath(phase.filepath, os.homedir(), 60)}</Text>
           <Gap />
