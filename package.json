@@ -50,10 +50,10 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/P1tbu11/bangget.git"
+    "url": "git+https://github.com/P1tbu11/bangget-oss.git"
   },
-  "homepage": "https://github.com/P1tbu11/bangget#readme",
+  "homepage": "https://github.com/P1tbu11/bangget-oss#readme",
   "bugs": {
-    "url": "https://github.com/P1tbu11/bangget/issues"
+    "url": "https://github.com/P1tbu11/bangget-oss/issues"
   }
 }
