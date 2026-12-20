@@ -19,7 +19,7 @@
 
 ## Install
 
-需要 Node.js 18 或更高版本。
+需要 Node.js 22 或更高版本。
 
 ```sh
 npm install -g bangget

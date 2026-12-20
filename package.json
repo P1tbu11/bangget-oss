@@ -1,6 +1,6 @@
 {
   "name": "bangget",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "贴上链接，帮你 get。终端下载视频，可设置保存位置、清晰度，并用本机浏览器登录。",
   "type": "module",
   "bin": {
@@ -10,7 +10,7 @@
     "dist"
   ],
   "engines": {
-    "node": ">=18"
+    "node": ">=22"
   },
   "scripts": {
     "build": "tsup",
